@@ -51,7 +51,7 @@ export const ReserveActions = ({ reserve }: ReserveActionsProps) => {
   const [selectedAsset, setSelectedAsset] = useState<string>(reserve.symbol);
 
   const { currentAccount } = useWeb3Context();
-  const { openBorrow } = useModalContext();
+  const { openBorrow, openRepay } = useModalContext();
   const [currentMarket, currentNetworkConfig, currentMarketData, minRemainingBaseTokenBalance] =
     useRootStore(
       useShallow((store) => [
@@ -62,6 +62,10 @@ export const ReserveActions = ({ reserve }: ReserveActionsProps) => {
       ])
     );
   const { user, loading: loadingReserves, marketReferencePriceInUsd } = useAppDataContext();
+  const debtPosition = user?.userReservesData.find(
+    (userReserve) => userReserve.reserve.underlyingAsset === reserve.underlyingAsset
+  );
+  const hasDebt = Boolean(debtPosition && Number(debtPosition.variableBorrows) > 0);
   const { walletBalances, loading: loadingWalletBalance } = useWalletBalances(currentMarketData);
   const { baseAssetSymbol } = currentNetworkConfig;
   let balance = walletBalances[reserve.underlyingAsset];
@@ -138,11 +142,12 @@ export const ReserveActions = ({ reserve }: ReserveActionsProps) => {
           />
         </Box>
       )}
-      {reserve.isFrozen || reserve.isPaused ? (
+      {(reserve.isFrozen || reserve.isPaused) && (
         <Box sx={{ mt: '1.5rem' }}>{reserve.isPaused ? <PauseWarning /> : <FrozenWarning />}</Box>
-      ) : (
-        <>
-          <Stack divider={<Divider />}>
+      )}
+      <Stack divider={<Divider />}>
+        {!reserve.isFrozen && !reserve.isPaused && (
+          <>
             <SupplyAction
               reserve={reserve}
               value={maxAmountToSupply.toString()}
@@ -165,10 +170,28 @@ export const ReserveActions = ({ reserve }: ReserveActionsProps) => {
                 }}
               />
             )}
-          </Stack>
-          {alerts}
-        </>
-      )}
+          </>
+        )}
+        {hasDebt && reserve.isActive && !reserve.isPaused && debtPosition && (
+          <RepayAction
+            reserve={reserve}
+            value={debtPosition.variableBorrows}
+            usdValue={debtPosition.variableBorrowsUSD}
+            symbol={reserve.symbol}
+            disable={false}
+            onActionClicked={() => {
+              openRepay(
+                reserve.underlyingAsset,
+                reserve.isFrozen,
+                currentMarket,
+                reserve.name,
+                'reserve'
+              );
+            }}
+          />
+        )}
+      </Stack>
+      {alerts}
     </PaperWrapper>
   );
 };
@@ -329,6 +352,37 @@ const BorrowAction = ({
           data-cy="borrowButton"
         >
           <Trans>Borrow </Trans>
+        </Button>
+      }
+    />
+  );
+};
+
+const RepayAction = ({
+  reserve,
+  value,
+  usdValue,
+  symbol,
+  onActionClicked,
+}: ActionProps) => {
+  return (
+    <PositionRow
+      reserve={reserve}
+      label={<Trans>Outstanding debt</Trans>}
+      capType={CapType.borrowCap}
+      tooltip="Outstanding debt: your info"
+      value={value}
+      usdValue={usdValue}
+      symbol={symbol}
+      action={
+        <Button
+          sx={{ height: '36px', flexShrink: 0 }}
+          onClick={onActionClicked}
+          fullWidth={false}
+          variant="contained"
+          data-cy="repayButton"
+        >
+          <Trans>Repay</Trans>
         </Button>
       }
     />
